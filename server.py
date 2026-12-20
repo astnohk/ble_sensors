@@ -148,7 +148,7 @@ async def update_sensors(scanner: BLEScanner):
                 # Delete old non-updated data
                 del current_data[target_key][key]
         # Wait until next update
-        await asyncio.sleep(1)
+        await asyncio.sleep(0.5)
 
 def start_ble_receiver(scanner: BLEScanner):
     asyncio.run(update_sensors(scanner))
