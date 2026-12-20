@@ -94,9 +94,15 @@ class BLEScanner:
                         tmp[device.address]["packets"][index] = data
                     ## Move completed tmp data to current_data
                     if len(tmp[device.address]["packets"]) == tmp[device.address]["packet_length"]:
+                        len_each_packet = 0
+                        for d in tmp[device.address]["packets"]:
+                            len_each_packet = max(len_each_packet, len(tmp[device.address]["packets"]))
                         thermal_data = []
                         for d in tmp[device.address]["packets"]:
-                            thermal_data.extend(d)
+                            if len(tmp[device.address]["packets"]) == len_each_packet:
+                                thermal_data.extend(d)
+                            else:
+                                thermal_data.extend([0 for _ in range(len_each_packet)])
                         current_data["grid-eyes"][device.address] = {
                             "name": device.name,
                             "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
