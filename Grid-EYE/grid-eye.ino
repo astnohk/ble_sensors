@@ -1,21 +1,44 @@
 #include <Wire.h>
 #include <bluefruit.h>
 
+//#define USE_SERIAL
+#define USE_8x8
+
 uint16_t conn_hdl = BLE_CONN_HANDLE_INVALID;
 
+#define CRC8 0x07 // CRC-8/SMBus
+#define CRC_BITS 8
+
+// Duration of transmitting BLE advertising [millisec]
+#define BLE_ADVERTISING_DURATION 5000
+
 // Define hardware: LED and Button pins and states
-const int LED_PIN = 7;
-#define LED_OFF LOW
-#define LED_ON HIGH
+#ifdef ARDUINO_NRF52840_ITSYBITSY
+  //// Adafruit ItsyBitsy
+  const int LED_PIN = 3;
+# define LED_OFF LOW
+# define LED_ON HIGH
 
-#define QWIIC_SDA 8
-#define QWIIC_SCL 11
+  const int BUTTON_PIN = 4;
+# define BUTTON_ACTIVE LOW
+#endif
+#ifdef ARDUINO_NRF52840_FEATHER
+# if USB_VID == 0x239A
+# elif USB_VID == 0x1B4F
+    //// SparkFun
+    const int LED_PIN = 7;
+#   define LED_OFF LOW
+#   define LED_ON HIGH
 
-const int BUTTON_PIN = 13;
-#define BUTTON_ACTIVE LOW
-int lastButtonState = -1;
+    const int BUTTON_PIN = 13;
+#   define BUTTON_ACTIVE LOW
+# endif
+#endif
 
+#define COMPANY_ID_LENGTH 2
+#define METADATA_LENGTH 4
 #define ADVERTISING_RAW_DATA_SIZE 16
+#define ADV_DATA_LENGTH (COMPANY_ID_LENGTH + METADATA_LENGTH + ADVERTISING_RAW_DATA_SIZE)
 
 //#define AMG8833_SLAVE_ADDR 0x68
 #define AMG8833_SLAVE_ADDR 0x69
@@ -32,6 +55,10 @@ public:
   {
     this->wire = _wire;
     this->slave_addr = _slave_addr;
+    for (size_t i = 0; i < 64; i++)
+    {
+      this->values[i] = 0;
+    }
   }
 
   uint8_t values_size(void)
@@ -103,7 +130,13 @@ public:
           bytes = 1;
         }
       }
-      int16_t temp = static_cast<int16_t>((data[1] << 12) | (data[0] << 4)) >> 4;
+      int16_t temp = static_cast<int16_t>((data[1] << 8) | data[0]);
+      // Check 12-bits 2's complement
+      if (temp > 0x0800)
+      {
+        temp = (0x0FFF & temp) - 0x1000;
+      }
+      // Clamp at 0x7F (clamp within 10-bits because it should be 8-bits after 2-bits right shifting)
       temp = temp > 0x7F ? 0x7F : temp;
       this->values[i] = static_cast<int8_t>(temp >> 2);
     }
@@ -131,14 +164,92 @@ void connect_callback(uint16_t conn_handle)
   conn_hdl = conn_handle;
 }
 
+void sendDataWithAdvertising(uint8_t type, uint8_t *adv_data, size_t len, uint32_t duration)
+{
+  Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE); // Use General Discovery Mode to send advertising unlimitedly
+  Bluefruit.Advertising.addData(0xFF, adv_data, len); // Put sensor data on advertising
+  Bluefruit.Advertising.start(0);
+
+  delay(BLE_ADVERTISING_DURATION);
+
+  if (conn_hdl != BLE_CONN_HANDLE_INVALID)
+  {
+    Bluefruit.disconnect(conn_hdl);
+  }
+  conn_hdl = BLE_CONN_HANDLE_INVALID;
+  Bluefruit.Advertising.stop();
+  Bluefruit.Advertising.clearData();
+}
+
+uint8_t
+crc8(const void *ptr, size_t len)
+{
+  const uint8_t *val = (uint8_t *)ptr;
+  const size_t crc_bits = 8; // CRC-8
+  uint8_t remainder = 0;
+  uint8_t bucket = 0;
+  size_t bytes = 0;
+  int msb_flag = 0;
+
+  if (val == nullptr)
+  {
+    return 0;
+  }
+  // Calculate CRC remainder
+  if (len > 0)
+  {
+    remainder = val[0];
+    bytes = 1;
+  }
+  for (; bytes <= len; bytes++)
+  {
+    if (bytes < len)
+    {
+      bucket = val[bytes];
+    }
+    else
+    {
+      bucket = 0;
+    }
+    for (int b = 0; b < crc_bits; b++)
+    {
+      msb_flag = remainder & 0x80;
+      remainder = (remainder << 1) | ((bucket & 0x80) ? 1 : 0);
+      bucket <<= 1;
+      if (msb_flag)
+      {
+        remainder = remainder ^ CRC8;
+      }
+    }
+  }
+  return remainder;
+}
+
 void setup()
 {
-  delay(500);
   // Initialize hardware:
+#ifdef USE_SERIAL
   // Serial is the USB serial port
   Serial.begin(9600);
-
+  time_t timeout = millis();
+  while (!Serial)
+  {
+    if ((millis() - timeout) < 2000)
+    {
+      delay(100);
+    }
+    else
+    {
+      break;
+    }
+  }
+  Serial.print("hello\n");
+#else
+  delay(500);
+#endif
   // Initialize I2C
+  
+  // I2C
 #ifdef ARDUINO_NRF52840_ITSYBITSY
   //// Adafruit ItsyBitsy
   Wire.setPins(21, 22); // SDA: 21, SCL: 22
@@ -157,6 +268,7 @@ void setup()
   digitalWrite(LED_PIN, LED_OFF);
   // Set Button to input mode
   pinMode(BUTTON_PIN, INPUT);
+
   // Thermal sensor
   sensor.init(&Wire, AMG8833_SLAVE_ADDR);
   sensor.reset();
@@ -168,7 +280,7 @@ void setup()
   Bluefruit.Periph.setConnectCallback(connect_callback);
   // Set max power. Accepted values are: -40, -30, -20, -16, -12, -8, -4, 0, 4
   Bluefruit.setTxPower(4);
-  Bluefruit.setName("SparkFun_nRF52840_Grid-EYE");
+  Bluefruit.setName("SparkFun_nRF52840_Ther");
 
   // Start advertising device
   Bluefruit.Advertising.addTxPower();
@@ -179,31 +291,87 @@ void setup()
   // number of seconds in fast mode:
   Bluefruit.Advertising.setFastTimeout(30);
 
+  delay(1000); // Wait for sensing
+
+#ifdef USE_SERIAL
   Serial.write("setup is done.\n");
+#endif
 }
 
 void loop()
 {
+  // Send 8x8 with multiple advertising
   sensor.read_temperature();
-  int8_t adv_data[18];
-  adv_data[0] = 0xff;
-  adv_data[1] = 0xff;
+  uint8_t adv_data[ADV_DATA_LENGTH];
+#ifdef USE_8x8
+  int8_t *values = sensor.get_values();
+  // Generate header
+  uint8_t header[ADVERTISING_RAW_DATA_SIZE];
+  header[0] = 0xfe; // type: Grid-EYE 8x8
+  header[1] = 0x00; // type: header
+  header[2] = 4; // packet length
+  header[3] = 'C';
+  header[4] = 'R';
+  header[5] = 'C';
+  header[6] = 0x00;
+  header[7] = crc8(values, 64);
+#ifdef USE_SERIAL
+  for (size_t i = 0; i < 8; i++)
+  {
+    for (size_t j = 0; j < 8; j++)
+    {
+      Serial.printf("%x ", values[i]);
+    }
+    Serial.write("\n");
+  }
+  Serial.printf("crc: %x\n", header[5]);
+#endif
+  // Send advertising data
+  adv_data[0] = 0xff; // Company ID
+  adv_data[1] = 0xff; // Company ID
+  memcpy(adv_data + COMPANY_ID_LENGTH, header, 8); // Put sensor data just after Comapny ID values
+  sendDataWithAdvertising(0xFF, adv_data, ADV_DATA_LENGTH, BLE_ADVERTISING_DURATION);
+  // Send sensor data
+  for (int i = 0; i < 4; i++)
+  {
+    adv_data[0] = 0xff; // Company ID
+    adv_data[1] = 0xff; // Company ID
+    adv_data[2] = 0xfe; // type: Grid-Eye 8x8
+    adv_data[3] = 0x10; // type: data
+    adv_data[4] = i; // index
+    adv_data[5] = ADVERTISING_RAW_DATA_SIZE; // length
+    memcpy(adv_data + COMPANY_ID_LENGTH + METADATA_LENGTH, values + ADVERTISING_RAW_DATA_SIZE * i, ADVERTISING_RAW_DATA_SIZE); // Put sensor data just after UUID values
+    sendDataWithAdvertising(0xFF, adv_data, ADV_DATA_LENGTH, BLE_ADVERTISING_DURATION);
+  }
+#else
+  // send only 4x4 resampled data
   sensor.resample4x4();
   int8_t *values = sensor.get_values();
-  memcpy(adv_data + 2, values, 16);
-  Serial.println(values[0]);
-  Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
-  Bluefruit.Advertising.addData(0xFF, adv_data, 2 + ADVERTISING_RAW_DATA_SIZE);
-  Bluefruit.Advertising.start(0);
+  // Generate header
+  uint8_t header[ADVERTISING_RAW_DATA_SIZE];
+  header[0] = 0xfd; // type: Grid-EYE 4x4
+  header[1] = 0x00; // type: header
+  header[2] = 1; // packet length
+  header[3] = 'C';
+  header[4] = 'R';
+  header[5] = 'C';
+  header[6] = 0x00;
+  header[7] = crc8(values, 16);
+  // Send header
+  adv_data[0] = 0xff; // Company ID
+  adv_data[1] = 0xff; // Company ID
+  memcpy(adv_data + COMPANY_ID_LENGTH, header, 8); // Put sensor data just after Company ID values
+  sendDataWithAdvertising(0xFF, adv_data, ADV_DATA_LENGTH, BLE_ADVERTISING_DURATION);
+  // Send sensor data
+  adv_data[0] = 0xff; // Company ID
+  adv_data[1] = 0xff; // Company ID
+  adv_data[2] = 0xfd; // type: Grid-EYE 4x4
+  adv_data[3] = 0x10; // type: data
+  adv_data[4] = 0; // index
+  adv_data[5] = ADVERTISING_RAW_DATA_SIZE; // length
+  memcpy(adv_data + COMPANY_ID_LENGTH + METADATA_LENGTH, values, ADVERTISING_RAW_DATA_SIZE); // Put sensor data just after UUID values
+  sendDataWithAdvertising(0xFF, adv_data, ADV_DATA_LENGTH, BLE_ADVERTISING_DURATION);
+#endif
 
-  delay(3000);
-
-  if (conn_hdl != BLE_CONN_HANDLE_INVALID)
-  {
-    Bluefruit.disconnect(conn_hdl);
-  }
-  conn_hdl = BLE_CONN_HANDLE_INVALID;
-  Bluefruit.Advertising.stop();
-  Bluefruit.Advertising.clearData();
   delay(30000);
 }

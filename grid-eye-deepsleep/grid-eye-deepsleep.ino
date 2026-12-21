@@ -44,8 +44,10 @@ uint16_t conn_hdl = BLE_CONN_HANDLE_INVALID;
 # endif
 #endif
 
+#define COMPANY_ID_LENGTH 2
+#define METADATA_LENGTH 4
 #define ADVERTISING_RAW_DATA_SIZE 16
-#define ADV_DATA_LENGTH (2 + ADVERTISING_RAW_DATA_SIZE)
+#define ADV_DATA_LENGTH (COMPANY_ID_LENGTH + METADATA_LENGTH + ADVERTISING_RAW_DATA_SIZE)
 
 #define RV8803_SLAVE_ADDR 0x32
 //#define AMG8833_SLAVE_ADDR 0x68
@@ -300,7 +302,7 @@ void connect_callback(uint16_t conn_handle)
 void sendDataWithAdvertising(uint8_t type, uint8_t *adv_data, size_t len, uint32_t duration)
 {
   Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE); // Use General Discovery Mode to send advertising unlimitedly
-  Bluefruit.Advertising.addData(0xFF, adv_data, 2 + ADVERTISING_RAW_DATA_SIZE); // Put sensor data on advertising
+  Bluefruit.Advertising.addData(0xFF, adv_data, len); // Put sensor data on advertising
   Bluefruit.Advertising.start(0);
 
   delay(BLE_ADVERTISING_DURATION);
@@ -456,12 +458,14 @@ void loop()
   int8_t *values = sensor.get_values();
   // Generate header
   uint8_t header[ADVERTISING_RAW_DATA_SIZE];
-  header[0] = 4; // packet length
-  header[1] = 'C';
-  header[2] = 'R';
+  header[0] = 0xfe; // type: Grid-EYE 8x8
+  header[1] = 0x00; // type: header
+  header[2] = 4; // packet length
   header[3] = 'C';
-  header[4] = 0x00;
-  header[5] = crc8(values, 64);
+  header[4] = 'R';
+  header[5] = 'C';
+  header[6] = 0x00;
+  header[7] = crc8(values, 64);
 #ifdef USE_SERIAL
   for (size_t i = 0; i < 8; i++)
   {
@@ -474,18 +478,22 @@ void loop()
   Serial.printf("crc: %x\n", header[5]);
 #endif
   // Send advertising data
-  adv_data[0] = 0xff; // UUID
-  adv_data[1] = 0xfe; // UUID
-  memcpy(adv_data + 2, header, 6); // Put sensor data just after UUID values
+  adv_data[0] = 0xff; // Company ID
+  adv_data[1] = 0xff; // Company ID
+  memcpy(adv_data + COMPANY_ID_LENGTH, header, 8); // Put sensor data just after Comapny ID values
   sendDataWithAdvertising(0xFF, adv_data, ADV_DATA_LENGTH, BLE_ADVERTISING_DURATION);
   // Kick WDT
   NRF_WDT->RR[0] = WDT_RR_RR_Reload;
   // Send sensor data
   for (int i = 0; i < 4; i++)
   {
-    adv_data[0] = 0xff; // UUID
-    adv_data[1] = i; // UUID
-    memcpy(adv_data + 2, values + 16 * i, 16); // Put sensor data just after UUID values
+    adv_data[0] = 0xff; // Company ID
+    adv_data[1] = 0xff; // Company ID
+    adv_data[2] = 0xfe; // type: Grid-Eye 8x8
+    adv_data[3] = 0x10; // type: data
+    adv_data[4] = i; // index
+    adv_data[5] = ADVERTISING_RAW_DATA_SIZE; // length
+    memcpy(adv_data + COMPANY_ID_LENGTH + METADATA_LENGTH, values + ADVERTISING_RAW_DATA_SIZE * i, ADVERTISING_RAW_DATA_SIZE); // Put sensor data just after UUID values
     sendDataWithAdvertising(0xFF, adv_data, ADV_DATA_LENGTH, BLE_ADVERTISING_DURATION);
     // Kick WDT
     NRF_WDT->RR[0] = WDT_RR_RR_Reload;
@@ -496,23 +504,29 @@ void loop()
   int8_t *values = sensor.get_values();
   // Generate header
   uint8_t header[ADVERTISING_RAW_DATA_SIZE];
-  header[0] = 1; // packet length
-  header[1] = 'C';
-  header[2] = 'R';
+  header[0] = 0xfd; // type: Grid-EYE 4x4
+  header[1] = 0x00; // type: header
+  header[2] = 1; // packet length
   header[3] = 'C';
-  header[4] = 0x00;
-  header[5] = crc8(values, 16);
+  header[4] = 'R';
+  header[5] = 'C';
+  header[6] = 0x00;
+  header[7] = crc8(values, 16);
   // Send header
-  adv_data[0] = 0xff; // UUID
-  adv_data[1] = 0xfe; // UUID
-  memcpy(adv_data + 2, header, 6); // Put sensor data just after UUID values
+  adv_data[0] = 0xff; // Company ID
+  adv_data[1] = 0xff; // Company ID
+  memcpy(adv_data + COMPANY_ID_LENGTH, header, 8); // Put sensor data just after Company ID values
   sendDataWithAdvertising(0xFF, adv_data, ADV_DATA_LENGTH, BLE_ADVERTISING_DURATION);
   // Kick WDT
   NRF_WDT->RR[0] = WDT_RR_RR_Reload;
   // Send sensor data
-  adv_data[0] = 0xff; // UUID
-  adv_data[1] = 0; // UUID
-  memcpy(adv_data + 2, values, 16); // Put sensor data just after UUID values
+  adv_data[0] = 0xff; // Company ID
+  adv_data[1] = 0xff; // Company ID
+  adv_data[2] = 0xfd; // type: Grid-EYE 4x4
+  adv_data[3] = 0x10; // type: data
+  adv_data[4] = 0; // index
+  adv_data[5] = ADVERTISING_RAW_DATA_SIZE; // length
+  memcpy(adv_data + COMPANY_ID_LENGTH + METADATA_LENGTH, values, ADVERTISING_RAW_DATA_SIZE); // Put sensor data just after UUID values
   sendDataWithAdvertising(0xFF, adv_data, ADV_DATA_LENGTH, BLE_ADVERTISING_DURATION);
   // Kick WDT
   NRF_WDT->RR[0] = WDT_RR_RR_Reload;
