@@ -21,7 +21,10 @@ for i in range(2):
     })
 current_data_idx = 0
 current_data = current_datas[current_data_idx]
-tmp = {}
+tmp = {
+    "grid-eyes": {},
+    "ssv32x32": {},
+}
 
 class BLEScanner:
     def __init__(self):
@@ -39,77 +42,135 @@ class BLEScanner:
         now = datetime.datetime.now(tz=datetime.timezone.utc)
         try:
             for device, advertise_data in devices.values():
-                if 0xf4ff in advertise_data.manufacturer_data.keys():
-                    bytes = advertise_data.manufacturer_data[0xf4ff]
-                    if len(bytes) == 4:
-                        temperature = ((bytes[0] << 8) | bytes[1]) / 4.0
-                        humidity = ((bytes[2] << 8) | bytes[3]) / 4.0
+                if 0xffff in advertise_data.manufacturer_data.keys():
+                    bytes = advertise_data.manufacturer_data[0xffff]
+                    #print(f"Received type == {bytes[0]}")
+                    if int(bytes[0]) == 0xf4: # Temperature-Humidity
+                        if len(bytes) != 5:
+                            print(f"Incorrect data length {len(bytes)} of type 0xf4 (temperature-humidity sensor)")
+                            continue
+                        temperature = ((int(bytes[1]) << 8) | int(bytes[2])) / 4.0
+                        humidity = ((int(bytes[3]) << 8) | int(bytes[4])) / 4.0
                         current_data["temp-humid"][device.address] = {
                             "name": device.name,
                             "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
                             "temperature": temperature,
                             "humidity": humidity,
                         }
-                elif 0xffff in advertise_data.manufacturer_data.keys():
-                    bytes = advertise_data.manufacturer_data[0xffff]
-                    if len(bytes) == 16:
-                        thermal_data = [0 for i in range(len(bytes))]
-                        for i in range(len(bytes)):
-                            thermal_data[i] = int(bytes[i])
-                        current_data["grid-eyes"][device.address] = {
-                            "name": device.name,
-                            "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-                            "thermal_data": thermal_data,
-                        }
-                elif 0xfeff in advertise_data.manufacturer_data.keys():
-                    # Header of sequential data sending
-                    bytes = advertise_data.manufacturer_data[0xfeff]
-                    if (len(bytes) >= 6 and
-                        bytes[1:5] == b"CRC\x00"
-                    ):
-                        packet_length = int(bytes[0])
-                        tmp[device.address] = {
-                            "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-                            "name": device.name,
-                            "packet_length": packet_length,
-                            "crc": int(bytes[5]),
-                            "packets": [[] for _ in range(packet_length)],
-                        }
-                if device.address in tmp.keys():
-                    # Maybe a packet of sequential data sending
-                    keys = sorted(list(advertise_data.manufacturer_data.keys()))
-                    for key in keys:
-                        if ((key & 0x8000) > 0 or
-                            (key & 0x00ff) != 0x00ff
-                        ):
-                            # Skip
-                            continue
-                        index = (key & 0xff00) >> 8
-                        bytes = advertise_data.manufacturer_data[key]
-                        ## Parse bytes
-                        data = [0 for i in range(len(bytes))]
-                        for i in range(len(bytes)):
-                            data[i] = int(bytes[i])
-                        ## Append to tmp
-                        tmp[device.address]["packets"][index] = data
-                    ## Move completed tmp data to current_data
-                    if len(tmp[device.address]["packets"]) == tmp[device.address]["packet_length"]:
-                        len_each_packet = 0
-                        for d in tmp[device.address]["packets"]:
-                            len_each_packet = max(len_each_packet, len(tmp[device.address]["packets"]))
-                        thermal_data = []
-                        for d in tmp[device.address]["packets"]:
-                            if len(tmp[device.address]["packets"]) == len_each_packet:
-                                thermal_data.extend(d)
-                            else:
-                                thermal_data.extend([0 for _ in range(len_each_packet)])
-                        current_data["grid-eyes"][device.address] = {
-                            "name": device.name,
-                            "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-                            "thermal_data": thermal_data,
-                        }
-                        ## Clear tmp cache
-                        del tmp[device.address]
+                    elif int(bytes[0]) == 0xfd: # Grid-EYE with 4x4 values
+                        if int(bytes[1]) == 0x00: ## Header
+                            ## Header of sequential data sending
+                            ## data format:
+                            ##   0 0xfe - predefined key
+                            ##   1 0x00: type (header)
+                            ##   2 packet_length
+                            ##   3 'C'
+                            ##   4 'R'
+                            ##   5 'C'
+                            ##   6 0x00 - space
+                            ##   7 crc8
+                            ##
+                            packet_length = int(bytes[2])
+                            tmp["grid-eyes"][device.address] = {
+                                "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                                "name": device.name,
+                                "crc": int(bytes[7]),
+                                "shape": [4, 4],
+                                "thermal_data": [0 for _ in range(16)],
+                            }
+                        elif int(bytes[1]) == 0x10: # Sequence data
+                            ## Data sequences
+                            ## data format:
+                            ##   0 0xfe - predefined key
+                            ##   1 0x10 - type (data)
+                            ##   2 index
+                            ##   3 length
+                            ##   4 val[0]
+                            ##   ......
+                            ##   19 val[15]
+                            ##
+                            index = int(bytes[2])
+                            length = int(bytes[3])
+                            for i in range(length):
+                                tmp["grid-eyes"][device.address]["thermal_data"][i] = int(bytes[4 + i])
+                            current_data["grid-eyes"][device.address] = copy.deepcopy(tmp["grid-eyes"][device.address])
+
+                    elif int(bytes[0]) == 0xfe: # Grid-EYE with 8x8 values
+                        if int(bytes[1]) == 0x00: ## Header
+                            ## Header of sequential data sending
+                            ## data format:
+                            ##   0 0xfe - predefined key
+                            ##   1 0x00: type (header)
+                            ##   2 packet_length
+                            ##   3 'C'
+                            ##   4 'R'
+                            ##   5 'C'
+                            ##   6 0x00 - space
+                            ##   7 crc8
+                            ##
+                            packet_length = int(bytes[2])
+                            tmp["grid-eyes"][device.address] = {
+                                "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                                "name": device.name,
+                                "crc": int(bytes[7]),
+                                "shape": [8, 8],
+                                "thermal_data": [0 for _ in range(8 * 8)],
+                            }
+                        elif bytes[1] == 0x10: # Sequence data
+                            ## Data sequences
+                            ## data format:
+                            ##   0 0xfe - predefined key
+                            ##   1 0x10 - type (data)
+                            ##   2 index
+                            ##   3 length
+                            ##   4 val[0]
+                            ##   ......
+                            ##   19 val[15]
+                            ##
+                            index = int(bytes[2])
+                            length = int(bytes[3])
+                            for i in range(length):
+                                tmp["grid-eyes"][device.address]["thermal_data"][length * index + i] = int(bytes[4 + i])
+                            current_data["grid-eyes"][device.address] = copy.deepcopy(tmp["grid-eyes"][device.address])
+
+                    elif int(bytes[0]) == 0xfc: # SSV32x32 Thermal Camera
+                        if int(bytes[1]) == 0x00: ## Header
+                            ## Header of sequential data sending
+                            ## data format:
+                            ##   0 0xfc - predefined key
+                            ##   1 0x00: type (header)
+                            ##   2 packet_length
+                            ##   3 'C'
+                            ##   4 'R'
+                            ##   5 'C'
+                            ##   6 0x00 - space
+                            ##   7 crc8
+                            ##
+                            packet_length = int(bytes[2])
+                            tmp["ssv32x32"][device.address] = {
+                                "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                                "name": device.name,
+                                "crc": int(bytes[7]),
+                                "shape": [32, 32],
+                                "thermal_data": [0 for _ in range(32 * 32)],
+                            }
+                        elif int(bytes[1]) == 0x10: # Sequence data
+                            ## Data sequences
+                            ## data format:
+                            ##   0 0xfc - predefined key
+                            ##   1 0x10 - type (data)
+                            ##   2 index
+                            ##   3 length
+                            ##   4 val[0]
+                            ##   ......
+                            ##   19 val[15]
+                            ##
+                            index = int(bytes[2])
+                            length = int(bytes[3])
+                            for i in range(length):
+                                tmp["ssv32x32"][device.address]["thermal_data"][length * index + i] = int(bytes[4 + i])
+                            current_data["ssv32x32"][device.address] = copy.deepcopy(tmp["ssv32x32"][device.address])
+
         except Exception as err:
             logger.error("Failed to read advertisement data.")
             logger.error(err)
