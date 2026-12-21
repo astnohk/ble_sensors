@@ -39,7 +39,8 @@ uint16_t conn_hdl = BLE_CONN_HANDLE_INVALID;
 # endif
 #endif
 
-#define ADVERTISING_RAW_DATA_SIZE (2*2)
+#define COMPANY_ID_LENGTH 2
+#define ADVERTISING_RAW_DATA_SIZE (1 + 2*2) // type + data
 
 #define HTU21D_SLAVE_ADDR 0x40
 
@@ -201,16 +202,17 @@ void loop()
   Serial.print(temp / 4.0);
   Serial.print(humid / 4.0);
 #endif
-  int8_t adv_data[2 + ADVERTISING_RAW_DATA_SIZE];
-  adv_data[0] = 0xff; // UUID
-  adv_data[1] = 0xf4; // UUID
-  adv_data[2] = 0xff & (temp >> 8);
-  adv_data[3] = 0xff & temp;
-  adv_data[4] = 0xff & (humid >> 8);
-  adv_data[5] = 0xff & humid;
+  int8_t adv_data[COMPANY_ID_LENGTH + ADVERTISING_RAW_DATA_SIZE];
+  adv_data[0] = 0xff; // Company ID Low
+  adv_data[1] = 0xff; // Company ID High
+  adv_data[2] = 0xf4; // Pre defined ID (temperature-humidity sensor)
+  adv_data[3] = 0xff & (temp >> 8);
+  adv_data[4] = 0xff & temp;
+  adv_data[5] = 0xff & (humid >> 8);
+  adv_data[6] = 0xff & humid;
 
   Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE); // Use General Discovery Mode to send advertising unlimitedly
-  Bluefruit.Advertising.addData(0xFF, adv_data, 2 + ADVERTISING_RAW_DATA_SIZE); // Put sensor data on advertising
+  Bluefruit.Advertising.addData(0xFF, adv_data, COMPANY_ID_LENGTH + ADVERTISING_RAW_DATA_SIZE); // Put sensor data on advertising
   Bluefruit.Advertising.start(0);
 
   delay(BLE_ADVERTISING_DURATION);
