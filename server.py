@@ -71,13 +71,14 @@ class BLEScanner:
                             ##   7 crc8
                             ##
                             packet_length = int(bytes[2])
-                            tmp["grid-eyes"][device.address] = {
-                                "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-                                "name": device.name,
-                                "crc": int(bytes[7]),
-                                "shape": [4, 4],
-                                "thermal_data": [0 for _ in range(16)],
-                            }
+                            if device.address not in tmp["grid-eyes"].keys():
+                                tmp["grid-eyes"][device.address] = {
+                                    "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                                    "name": device.name,
+                                    "crc": int(bytes[7]),
+                                    "shape": [4, 4],
+                                    "thermal_data": [0 for _ in range(16)],
+                                }
                         elif int(bytes[1]) == 0x10: # Sequence data
                             ## Data sequences
                             ## data format:
@@ -109,13 +110,14 @@ class BLEScanner:
                             ##   7 crc8
                             ##
                             packet_length = int(bytes[2])
-                            tmp["grid-eyes"][device.address] = {
-                                "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-                                "name": device.name,
-                                "crc": int(bytes[7]),
-                                "shape": [8, 8],
-                                "thermal_data": [0 for _ in range(8 * 8)],
-                            }
+                            if device.address not in tmp["grid-eyes"].keys():
+                                tmp["grid-eyes"][device.address] = {
+                                    "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                                    "name": device.name,
+                                    "crc": int(bytes[7]),
+                                    "shape": [8, 8],
+                                    "thermal_data": [0 for _ in range(8 * 8)],
+                                }
                         elif bytes[1] == 0x10: # Sequence data
                             ## Data sequences
                             ## data format:
@@ -147,13 +149,14 @@ class BLEScanner:
                             ##   7 crc8
                             ##
                             packet_length = int(bytes[2])
-                            tmp["ssv32x32"][device.address] = {
-                                "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-                                "name": device.name,
-                                "crc": int(bytes[7]),
-                                "shape": [32, 32],
-                                "thermal_data": [0 for _ in range(32 * 32)],
-                            }
+                            if device.address not in tmp["ssv32x32"].keys():
+                                tmp["ssv32x32"][device.address] = {
+                                    "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                                    "name": device.name,
+                                    "crc": int(bytes[7]),
+                                    "shape": [32, 32],
+                                    "thermal_data": [0 for _ in range(32 * 32)],
+                                }
                         elif int(bytes[1]) == 0x10: # Sequence data
                             ## Data sequences
                             ## data format:
