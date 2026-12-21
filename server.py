@@ -237,6 +237,11 @@ def grid_eyes():
     tmp = copy.deepcopy(current_data["grid-eyes"])
     return jsonify(tmp)
 
+@app.route("/api/get-ssv32x32")
+def ssv32x32():
+    tmp = copy.deepcopy(current_data["ssv32x32"])
+    return jsonify(tmp)
+
 # Scanner threads
 scanner = BLEScanner()
 bleth = threading.Thread(
