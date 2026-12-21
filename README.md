@@ -27,3 +27,17 @@ Install dependencies
 $ python3 -m pip install .
 ```
 
+### Setup BlueZ
+
+You may failed to use passive scanner if your environments doesn't meet conditions as below:
+
+* BlueZ>=5.56 (you can check the version by running `bluetoothctl -v`
+* Linux kernel>=5.10 (you can check the version by the command `uname -r`
+
+And also you need to enable BlueZ experimental features.
+Change `/etc/bluetooth/main.conf` as below:
+
+```main.conf
+Experimental = true
+```
+

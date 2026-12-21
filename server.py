@@ -6,6 +6,8 @@ import logging
 import threading
 
 import bleak
+from bleak.args.bluez import BlueZScannerArgs, OrPattern
+from bleak.assigned_numbers import AdvertisementDataType
 
 from flask import Flask, jsonify
 
@@ -181,6 +183,16 @@ class BLEScanner:
     async def update_sensors(self):
         async with bleak.BleakScanner(
             detection_callback=self.on_advertisement,
+            scanning_mode="passive",
+            bluez=BlueZScannerArgs(
+                or_patterns=[
+                    OrPattern(
+                        0,
+                        AdvertisementDataType.MANUFACTURER_SPECIFIC_DATA,
+                        b"\xff\xff",
+                    )
+                ]
+            ),
         ):
             while True:
                 # Clear old data
@@ -209,7 +221,7 @@ class BLEScanner:
                             # Delete old non-updated data
                             del self.buf[target_key][key]
                 # Wait until next update
-                await asyncio.sleep(0.5)
+                await asyncio.sleep(1.0)
 
 def start_ble_receiver(scanner: BLEScanner):
     asyncio.run(scanner.update_sensors())
@@ -220,17 +232,20 @@ def root():
 
 @app.route("/api/get-temp-humid")
 def temp_humid():
-    tmp = copy.deepcopy(current_data["temp-humid"])
+    with current_data_lock:
+        tmp = copy.deepcopy(current_data["temp-humid"])
     return jsonify(tmp)
 
 @app.route("/api/get-grid-eyes")
 def grid_eyes():
-    tmp = copy.deepcopy(current_data["grid-eyes"])
+    with current_data_lock:
+        tmp = copy.deepcopy(current_data["grid-eyes"])
     return jsonify(tmp)
 
 @app.route("/api/get-ssv32x32")
 def ssv32x32():
-    tmp = copy.deepcopy(current_data["ssv32x32"])
+    with current_data_lock:
+        tmp = copy.deepcopy(current_data["ssv32x32"])
     return jsonify(tmp)
 
 # Scanner threads
