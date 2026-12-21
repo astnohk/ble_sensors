@@ -18,6 +18,7 @@ for i in range(2):
     current_datas.append({
         "temp-humid": {},
         "grid-eyes": {},
+        "ssv32x32": {},
     })
 current_data_idx = 0
 current_data = current_datas[current_data_idx]
