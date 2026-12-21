@@ -13,10 +13,14 @@ logging.basicConfig(level=logging.INFO)
 
 app = Flask(__name__)
 
-current_data = {
-    "temp-humid": {},
-    "grid-eyes": {},
-}
+current_datas = []
+for i in range(2):
+    current_datas.append({
+        "temp-humid": {},
+        "grid-eyes": {},
+    })
+current_data_idx = 0
+current_data = current_datas[current_data_idx]
 tmp = {}
 
 class BLEScanner:
@@ -90,9 +94,15 @@ class BLEScanner:
                         tmp[device.address]["packets"][index] = data
                     ## Move completed tmp data to current_data
                     if len(tmp[device.address]["packets"]) == tmp[device.address]["packet_length"]:
+                        len_each_packet = 0
+                        for d in tmp[device.address]["packets"]:
+                            len_each_packet = max(len_each_packet, len(tmp[device.address]["packets"]))
                         thermal_data = []
                         for d in tmp[device.address]["packets"]:
-                            thermal_data.extend(d)
+                            if len(tmp[device.address]["packets"]) == len_each_packet:
+                                thermal_data.extend(d)
+                            else:
+                                thermal_data.extend([0 for _ in range(len_each_packet)])
                         current_data["grid-eyes"][device.address] = {
                             "name": device.name,
                             "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
@@ -105,6 +115,10 @@ class BLEScanner:
             logger.error(err)
 
 async def update_sensors(scanner: BLEScanner):
+    global current_data_idx
+    global current_datas
+    global current_data
+
     while True:
         # Scan all BLE advertisement
         await scanner.update()
@@ -113,6 +127,14 @@ async def update_sensors(scanner: BLEScanner):
         now = datetime.datetime.now(tz=datetime.timezone.utc)
         ## Clear old temperature humidity data
         target_key = "temp-humid"
+        ## Shift ping ponb buffer
+        ### Copy new data to old buffer
+        current_data_idx_next = (current_data_idx + 1) % 2
+        current_datas[current_data_idx_next] = copy.deepcopy(current_datas[current_data_idx])
+        ### Shift ping pong buffer
+        current_data_idx = current_data_idx_next
+        current_data = current_datas[current_data_idx]
+
         keys = current_data[target_key].keys()
         for key in keys:
             timestamp = datetime.datetime.fromisoformat(
@@ -132,7 +154,7 @@ async def update_sensors(scanner: BLEScanner):
                 # Delete old non-updated data
                 del current_data[target_key][key]
         # Wait until next update
-        await asyncio.sleep(1)
+        await asyncio.sleep(0.5)
 
 def start_ble_receiver(scanner: BLEScanner):
     asyncio.run(update_sensors(scanner))
