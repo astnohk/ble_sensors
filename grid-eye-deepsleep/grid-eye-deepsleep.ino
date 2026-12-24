@@ -18,6 +18,7 @@ uint16_t conn_hdl = BLE_CONN_HANDLE_INVALID;
 // Define hardware: LED and Button pins and states
 #ifdef ARDUINO_NRF52840_ITSYBITSY
   //// Adafruit ItsyBitsy
+# define HARDWARE_NAME "Adafruit_ItsyBitsy_Ther"
   const int LED_PIN = 3;
 # define LED_OFF LOW
 # define LED_ON HIGH
@@ -32,6 +33,7 @@ uint16_t conn_hdl = BLE_CONN_HANDLE_INVALID;
 # if USB_VID == 0x239A
 # elif USB_VID == 0x1B4F
     //// SparkFun
+#   define HARDWARE_NAME "SparkFun_nRF52840_Ther"
     const int LED_PIN = 7;
 #   define LED_OFF LOW
 #   define LED_ON HIGH
@@ -429,7 +431,7 @@ void setup()
   Bluefruit.Periph.setConnectCallback(connect_callback);
   // Set max power. Accepted values are: -40, -30, -20, -16, -12, -8, -4, 0, 4
   Bluefruit.setTxPower(4);
-  Bluefruit.setName("SparkFun_nRF52840_Ther");
+  Bluefruit.setName(HARDWARE_NAME);
 
   // Start advertising device
   Bluefruit.Advertising.addTxPower();
