@@ -72,12 +72,13 @@ class BLEScanner:
                         packet_length = int(bytes[2])
                         if device.address not in self.tmp["grid-eyes"].keys():
                             self.tmp["grid-eyes"][device.address] = {
-                                "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
                                 "name": device.name,
                                 "crc": int(bytes[7]),
                                 "shape": [4, 4],
                                 "thermal_data": [0 for _ in range(16)],
                             }
+                        # Always update timestamp
+                        self.tmp["grid-eyes"][device.address]["timestamp"] = now.isoformat(timespec="milliseconds").replace("+00:00", "Z")
                     elif int(bytes[1]) == 0x10: # Sequence data
                         ## Data sequences
                         ## data format:
@@ -112,12 +113,13 @@ class BLEScanner:
                         packet_length = int(bytes[2])
                         if device.address not in self.tmp["grid-eyes"].keys():
                             self.tmp["grid-eyes"][device.address] = {
-                                "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
                                 "name": device.name,
                                 "crc": int(bytes[7]),
                                 "shape": [8, 8],
                                 "thermal_data": [0 for _ in range(8 * 8)],
                             }
+                        # Always update timestamp
+                        self.tmp["grid-eyes"][device.address]["timestamp"] = now.isoformat(timespec="milliseconds").replace("+00:00", "Z")
                     elif bytes[1] == 0x10: # Sequence data
                         ## Data sequences
                         ## data format:
@@ -152,12 +154,13 @@ class BLEScanner:
                         packet_length = int(bytes[2])
                         if device.address not in self.tmp["ssv32x32"].keys():
                             self.tmp["ssv32x32"][device.address] = {
-                                "timestamp": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
                                 "name": device.name,
                                 "crc": int(bytes[7]),
                                 "shape": [32, 32],
                                 "thermal_data": [0 for _ in range(32 * 32)],
                             }
+                        # Always update timestamp
+                        self.tmp["ssv32x32"][device.address]["timestamp"] = now.isoformat(timespec="milliseconds").replace("+00:00", "Z")
                     elif int(bytes[1]) == 0x10: # Sequence data
                         ## Data sequences
                         ## data format:
